@@ -205,8 +205,52 @@
   }
 
   // ------------------------------------------------------------------------
-  // Web Audio Synthesizer (Tactile Clicks + Magical Reveal Chime)
+  // Audio Engine (Custom assets/win.mp3 + Web Audio Clicks & Fallback Chime)
   // ------------------------------------------------------------------------
+  const WIN_AUDIO_SRC = 'assets/win.mp3';
+  const winAudio = new Audio(WIN_AUDIO_SRC);
+  winAudio.preload = 'auto';
+  let winAudioFailed = false;
+  let winAudioUnlocked = false;
+  winAudio.addEventListener('error', () => {
+    winAudioFailed = true;
+  });
+
+  function unlockWinAudio() {
+    if (!soundEnabled || winAudioFailed || winAudioUnlocked) return;
+    try {
+      winAudio.muted = true;
+      const playPromise = winAudio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            winAudio.pause();
+            winAudio.currentTime = 0;
+            winAudio.muted = false;
+            winAudioUnlocked = true;
+          })
+          .catch(() => {
+            winAudio.muted = false;
+          });
+      } else {
+        winAudio.muted = false;
+      }
+    } catch {
+      winAudio.muted = false;
+    }
+  }
+
+  function stopWinSound() {
+    try {
+      if (!winAudio.paused) {
+        winAudio.pause();
+      }
+      winAudio.currentTime = 0;
+    } catch {
+      // Ignore if media not loaded
+    }
+  }
+
   function ensureAudio() {
     if (!soundEnabled) return null;
     if (!audioCtx) {
@@ -253,12 +297,11 @@
     osc.stop(t + 0.04);
   }
 
-  function playWinChime() {
+  function playFallbackWinChime() {
     const ctx = ensureAudio();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    // Warm mystical major-9th arpeggio (D4, F#4, A4, C#5, E5, A5)
     const notes = [293.66, 369.99, 440.0, 554.37, 659.25, 880.0];
     notes.forEach((freq, idx) => {
       const start = now + idx * 0.075;
@@ -279,6 +322,26 @@
     });
   }
 
+  function playWinChime() {
+    if (!soundEnabled) return;
+    if (!winAudioFailed) {
+      try {
+        winAudio.muted = false;
+        winAudio.currentTime = 0;
+        const playPromise = winAudio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            playFallbackWinChime();
+          });
+        }
+        return;
+      } catch {
+        // Fall through to synthesized chime
+      }
+    }
+    playFallbackWinChime();
+  }
+
   // ------------------------------------------------------------------------
   // Active Options Helper
   // ------------------------------------------------------------------------
@@ -296,12 +359,12 @@
   }
 
   // ------------------------------------------------------------------------
-  // High-DPI Wheel Renderer
+  // High-DPI Static Wheel Renderer + Zero-Copy GPU CSS Transform Rotation
   // ------------------------------------------------------------------------
   function resizeWheelCanvas() {
-    const rect = wheelCanvas.getBoundingClientRect();
+    const rect = wheelCanvas.parentElement.getBoundingClientRect();
     if (!rect.width) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const size = Math.round(rect.width * dpr);
     if (wheelCanvas.width !== size || wheelCanvas.height !== size) {
       wheelCanvas.width = size;
@@ -319,107 +382,107 @@
     return `${trimmed}…`;
   }
 
+  function applyWheelRotation() {
+    wheelCanvas.style.transform = `rotate(${currentRotation.toFixed(5)}rad)`;
+  }
+
   function drawWheel() {
     const size = wheelCanvas.width;
+    if (!size) return;
+
+    const ctx = wheelCtx;
     const cx = size / 2;
     const cy = size / 2;
     const outerR = size * 0.492;
     const bezelWidth = size * 0.032;
     const wheelR = outerR - bezelWidth;
 
-    wheelCtx.clearRect(0, 0, size, size);
+    ctx.clearRect(0, 0, size, size);
 
     // 1. Metallic Antique Brass Outer Bezel
-    const bezelGrad = wheelCtx.createLinearGradient(0, 0, size, size);
+    const bezelGrad = ctx.createLinearGradient(0, 0, size, size);
     bezelGrad.addColorStop(0, '#f4d98d');
     bezelGrad.addColorStop(0.28, '#b98625');
     bezelGrad.addColorStop(0.55, '#594012');
     bezelGrad.addColorStop(0.82, '#d8a841');
     bezelGrad.addColorStop(1, '#785515');
 
-    wheelCtx.beginPath();
-    wheelCtx.arc(cx, cy, outerR, 0, Math.PI * 2);
-    wheelCtx.fillStyle = bezelGrad;
-    wheelCtx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.fillStyle = bezelGrad;
+    ctx.fill();
 
     // Inner dark recess ring inside bezel
-    wheelCtx.beginPath();
-    wheelCtx.arc(cx, cy, wheelR + size * 0.004, 0, Math.PI * 2);
-    wheelCtx.fillStyle = '#0e0f14';
-    wheelCtx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, wheelR + size * 0.004, 0, Math.PI * 2);
+    ctx.fillStyle = '#0e0f14';
+    ctx.fill();
 
     const active = getActiveOptions();
     const count = active.length;
 
     if (count === 0) {
-      // Empty wheel state
-      wheelCtx.beginPath();
-      wheelCtx.arc(cx, cy, wheelR, 0, Math.PI * 2);
-      wheelCtx.fillStyle = '#151821';
-      wheelCtx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, wheelR, 0, Math.PI * 2);
+      ctx.fillStyle = '#151821';
+      ctx.fill();
 
-      wheelCtx.fillStyle = 'rgba(245, 241, 232, 0.55)';
-      wheelCtx.font = `600 ${Math.round(size * 0.036)}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
-      wheelCtx.textAlign = 'center';
-      wheelCtx.textBaseline = 'middle';
-      wheelCtx.fillText('Dodaj opcje po prawej', cx, cy - size * 0.14);
+      ctx.fillStyle = 'rgba(245, 241, 232, 0.55)';
+      ctx.font = `600 ${Math.round(size * 0.036)}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Dodaj opcje po prawej', cx, cy - size * 0.14);
+      applyWheelRotation();
       return;
     }
 
     const sliceAngle = (Math.PI * 2) / count;
+    const sharedSheen = ctx.createRadialGradient(cx, cy, wheelR * 0.12, cx, cy, wheelR);
+    sharedSheen.addColorStop(0, 'rgba(0, 0, 0, 0.28)');
+    sharedSheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)');
+    sharedSheen.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
 
-    // 2. Draw Slices
+    // 2. Draw Slices at rotation = 0 (rotated purely on GPU via CSS transform)
     for (let i = 0; i < count; i++) {
       const opt = active[i];
-      const start = currentRotation + i * sliceAngle;
+      const start = i * sliceAngle;
       const end = start + sliceAngle;
       const mid = start + sliceAngle / 2;
 
-      wheelCtx.save();
-      wheelCtx.beginPath();
-      wheelCtx.moveTo(cx, cy);
-      wheelCtx.arc(cx, cy, wheelR, start, end);
-      wheelCtx.closePath();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, wheelR, start, end);
+      ctx.closePath();
 
-      // Base color with subtle radial depth shading
-      wheelCtx.fillStyle = opt.color;
-      wheelCtx.fill();
+      ctx.fillStyle = opt.color;
+      ctx.fill();
 
-      // Subtle vignette sheen across each slice so it feels tactile, not flat
-      const sheen = wheelCtx.createRadialGradient(cx, cy, wheelR * 0.12, cx, cy, wheelR);
-      sheen.addColorStop(0, 'rgba(0, 0, 0, 0.28)');
-      sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)');
-      sheen.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
-      wheelCtx.fillStyle = sheen;
-      wheelCtx.fill();
+      ctx.fillStyle = sharedSheen;
+      ctx.fill();
 
-      // Spotlight dimming for non-winners right after spin finishes
       if (highlightedIndex >= 0 && highlightedIndex !== i) {
-        wheelCtx.fillStyle = 'rgba(8, 9, 13, 0.44)';
-        wheelCtx.fill();
+        ctx.fillStyle = 'rgba(8, 9, 13, 0.44)';
+        ctx.fill();
       } else if (highlightedIndex === i) {
-        wheelCtx.fillStyle = 'rgba(255, 240, 185, 0.22)';
-        wheelCtx.fill();
+        ctx.fillStyle = 'rgba(255, 240, 185, 0.22)';
+        ctx.fill();
       }
 
-      // Crisp slice divider
-      wheelCtx.strokeStyle = count > 45 ? 'rgba(9, 10, 13, 0.45)' : 'rgba(9, 10, 13, 0.65)';
-      wheelCtx.lineWidth = count > 60 ? Math.max(1, size * 0.0014) : Math.max(1.5, size * 0.0028);
-      wheelCtx.stroke();
+      ctx.strokeStyle = count > 45 ? 'rgba(9, 10, 13, 0.45)' : 'rgba(9, 10, 13, 0.65)';
+      ctx.lineWidth = count > 60 ? Math.max(1, size * 0.0014) : Math.max(1.5, size * 0.0028);
+      ctx.stroke();
 
-      // Winner slice golden outline
       if (highlightedIndex === i) {
-        wheelCtx.strokeStyle = '#f8e19d';
-        wheelCtx.lineWidth = Math.max(2.5, size * 0.006);
-        wheelCtx.stroke();
+        ctx.strokeStyle = '#f8e19d';
+        ctx.lineWidth = Math.max(2.5, size * 0.006);
+        ctx.stroke();
       }
 
-      // 3. Slice Text Label (adaptive scaling for 2..150+ options)
       if (count <= 140) {
-        wheelCtx.translate(cx, cy);
-        wheelCtx.rotate(mid);
+        ctx.translate(cx, cy);
+        ctx.rotate(mid);
 
-        // Compute readable font size bounded by slice arc thickness
         const arcThicknessAtMid = sliceAngle * (wheelR * 0.68);
         const maxFont = size * (count <= 8 ? 0.044 : count <= 16 ? 0.036 : count <= 32 ? 0.027 : 0.021);
         const fontSize = Math.max(
@@ -427,29 +490,29 @@
           Math.min(maxFont, arcThicknessAtMid * 0.56)
         );
 
-        wheelCtx.font = `700 ${fontSize}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
-        wheelCtx.textAlign = 'right';
-        wheelCtx.textBaseline = 'middle';
+        ctx.font = `700 ${fontSize}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
 
         const textColor = getContrastTextColor(opt.color);
         const labelRadius = wheelR * 0.91;
         const hubClearance = wheelR * 0.25;
         const maxLabelW = labelRadius - hubClearance;
-        const label = truncateLabel(wheelCtx, opt.text.trim(), maxLabelW);
+        const label = truncateLabel(ctx, opt.text.trim(), maxLabelW);
 
         if (textColor === '#faf7f0') {
-          wheelCtx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-          wheelCtx.shadowBlur = Math.max(2, size * 0.006);
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+          ctx.shadowBlur = Math.max(2, size * 0.006);
         }
-        wheelCtx.fillStyle = textColor;
-        wheelCtx.fillText(label, labelRadius, 0);
+        ctx.fillStyle = textColor;
+        ctx.fillText(label, labelRadius, 0);
       }
 
-      wheelCtx.restore();
+      ctx.restore();
     }
 
-    // 4. Inner Subtle Shadow Ring around Hub
-    const centerShadow = wheelCtx.createRadialGradient(
+    // 3. Inner Subtle Shadow Ring around Hub
+    const centerShadow = ctx.createRadialGradient(
       cx,
       cy,
       wheelR * 0.14,
@@ -459,42 +522,53 @@
     );
     centerShadow.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
     centerShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    wheelCtx.beginPath();
-    wheelCtx.arc(cx, cy, wheelR * 0.34, 0, Math.PI * 2);
-    wheelCtx.fillStyle = centerShadow;
-    wheelCtx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, wheelR * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = centerShadow;
+    ctx.fill();
 
-    // 5. Decorative Brass Rivets / Pegs along Bezel
+    // 4. Decorative Brass Rivets / Pegs along Bezel
     const pegCount = count <= 48 ? count : 48;
     const pegRingR = wheelR + bezelWidth * 0.5;
     const pegR = Math.max(2, size * 0.0065);
     const pegStep = (Math.PI * 2) / pegCount;
 
+    ctx.fillStyle = '#fff1c1';
+    ctx.strokeStyle = '#3b290a';
+    ctx.lineWidth = Math.max(1, size * 0.0018);
+
     for (let p = 0; p < pegCount; p++) {
-      const a = currentRotation + p * pegStep;
+      const a = p * pegStep;
       const px = cx + Math.cos(a) * pegRingR;
       const py = cy + Math.sin(a) * pegRingR;
 
-      wheelCtx.beginPath();
-      wheelCtx.arc(px, py, pegR, 0, Math.PI * 2);
-      wheelCtx.fillStyle = '#fff1c1';
-      wheelCtx.fill();
-      wheelCtx.strokeStyle = '#3b290a';
-      wheelCtx.lineWidth = Math.max(1, size * 0.0018);
-      wheelCtx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, py, pegR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
+
+    applyWheelRotation();
+  }
+
+  function renderWheelRotated() {
+    applyWheelRotation();
   }
 
   // ------------------------------------------------------------------------
-  // Spin Animation & Pointer Deflection Physics
+  // Spin Animation & Pointer Deflection Physics (Unified Single RAF)
   // ------------------------------------------------------------------------
+  let activeSpin = null;
+  let lastPointerRendered = 0;
+  let lastStatusLabel = '';
+
   function easeOutQuinticSuspense(t) {
-    // Blends quintic ease-out for thrilling slow crawl in the final ~1.2 seconds
     return 1 - Math.pow(1 - t, 4.6);
   }
 
   function updatePointerPhysics() {
-    // Damped spring back toward 0 deg
+    if (pointerAngle === 0 && pointerVel === 0) return;
+
     const stiffness = 0.24;
     const damping = 0.72;
     const force = -pointerAngle * stiffness;
@@ -505,7 +579,12 @@
       pointerAngle = 0;
       pointerVel = 0;
     }
-    wheelPointerEl.style.transform = `translateX(-50%) rotate(${pointerAngle.toFixed(2)}deg)`;
+
+    const rounded = Math.round(pointerAngle * 10) / 10;
+    if (rounded !== lastPointerRendered) {
+      lastPointerRendered = rounded;
+      wheelPointerEl.style.transform = `translate3d(-50%, 0, 0) rotate(${rounded}deg)`;
+    }
   }
 
   function startSpin() {
@@ -519,77 +598,87 @@
     }
 
     ensureAudio();
+    stopWinSound();
+    unlockWinAudio();
     closeWinnerOverlay();
 
     isSpinning = true;
-    highlightedIndex = -1;
+    if (highlightedIndex !== -1) {
+      highlightedIndex = -1;
+      drawWheel();
+    }
     stageEl.classList.remove('is-winner');
     stageEl.classList.add('is-spinning');
     spinBtn.disabled = true;
     wheelHubBtn.disabled = true;
     spinBtnLabel.textContent = 'Losowanie...';
     wheelHubBtn.textContent = '...';
+    lastStatusLabel = '';
 
     // Choose truly uniform random winning slice & safe interior landing offset
     const count = active.length;
     const twoPi = Math.PI * 2;
     const sliceAngle = twoPi / count;
     const targetSliceIdx = Math.floor(Math.random() * count);
-    // Avoid landing dead on the border line (keep within 10%..90% of the slice)
     const innerOffset = (0.1 + Math.random() * 0.8) * sliceAngle;
 
-    // Solve for desired finalRotation modulo 2PI such that pointer (-PI/2) falls at targetSliceIdx + innerOffset:
-    // (-PI/2 - finalRotation) mod 2PI = targetSliceIdx * sliceAngle + innerOffset
     const desiredRel = targetSliceIdx * sliceAngle + innerOffset;
     const desiredMod = ((-Math.PI / 2 - desiredRel) % twoPi + twoPi) % twoPi;
     const currentMod = ((currentRotation % twoPi) + twoPi) % twoPi;
-    let deltaToTarget = (desiredMod - currentMod + twoPi) % twoPi;
+    const deltaToTarget = (desiredMod - currentMod + twoPi) % twoPi;
 
-    // Scale number of full rotations nicely with chosen spin duration
     const fullTurns = Math.max(4, Math.round(durationSec * 1.45) + Math.floor(Math.random() * 2));
     const totalDelta = fullTurns * twoPi + deltaToTarget;
 
-    const startRotation = currentRotation;
-    const durationMs = Math.max(1000, durationSec * 1000);
-    const startTime = performance.now();
     lastSliceUnderPointer = getSliceIndexAtPointer(currentRotation, count);
+    activeSpin = {
+      active,
+      count,
+      startRotation: currentRotation,
+      totalDelta,
+      durationMs: Math.max(1000, durationSec * 1000),
+      startTime: performance.now(),
+    };
+  }
 
-    function step(now) {
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / durationMs);
-      const eased = easeOutQuinticSuspense(t);
+  function stepSpinFrame(now) {
+    if (!activeSpin) return;
+    const { active, count, startRotation, totalDelta, durationMs, startTime } = activeSpin;
 
-      const prevRot = currentRotation;
-      currentRotation = startRotation + totalDelta * eased;
-      const angularSpeed = Math.abs(currentRotation - prevRot);
-      rigState.spinSpeed = angularSpeed;
+    const elapsed = now - startTime;
+    const t = Math.min(1, elapsed / durationMs);
+    const eased = easeOutQuinticSuspense(t);
 
-      // Update live countdown
-      const remaining = Math.max(0, (durationMs - elapsed) / 1000);
-      spinStatusText.textContent = `Losowanie... ${remaining.toFixed(1)} s`;
+    const prevRot = currentRotation;
+    currentRotation = startRotation + totalDelta * eased;
+    const angularSpeed = Math.abs(currentRotation - prevRot);
+    rigState.spinSpeed = angularSpeed;
 
-      // Check slice boundary crossing for pointer flick + audio click + character micro-impulse
-      const currentIdx = getSliceIndexAtPointer(currentRotation, count);
-      if (currentIdx !== lastSliceUnderPointer) {
-        lastSliceUnderPointer = currentIdx;
-        const kick = -Math.min(30, 14 + angularSpeed * 55);
-        pointerAngle = Math.min(pointerAngle, kick);
-        pointerVel = -3.2;
-        triggerRigTick(angularSpeed);
-        playTickSound(angularSpeed * 6);
-      }
-
-      updatePointerPhysics();
-      drawWheel();
-
-      if (t < 1) {
-        spinRafId = requestAnimationFrame(step);
-      } else {
-        finishSpin(active);
-      }
+    // Throttle DOM text updates to only when the 0.1s readout actually changes
+    const remainingText = ((Math.max(0, durationMs - elapsed)) / 1000).toFixed(1);
+    if (remainingText !== lastStatusLabel) {
+      lastStatusLabel = remainingText;
+      spinStatusText.textContent = `Losowanie... ${remainingText} s`;
     }
 
-    spinRafId = requestAnimationFrame(step);
+    // Check slice boundary crossing for pointer flick + audio click + character micro-impulse
+    const currentIdx = getSliceIndexAtPointer(currentRotation, count);
+    if (currentIdx !== lastSliceUnderPointer) {
+      lastSliceUnderPointer = currentIdx;
+      const kick = -Math.min(30, 14 + angularSpeed * 55);
+      pointerAngle = Math.min(pointerAngle, kick);
+      pointerVel = -3.2;
+      triggerRigTick(angularSpeed);
+      playTickSound(angularSpeed * 6);
+    }
+
+    updatePointerPhysics();
+    renderWheelRotated();
+
+    if (t >= 1) {
+      activeSpin = null;
+      finishSpin(active);
+    }
   }
 
   function finishSpin(active) {
@@ -597,10 +686,10 @@
     spinRafId = null;
     rigState.spinSpeed = 0;
 
-    // Settle pointer cleanly
     pointerAngle = 0;
     pointerVel = 0;
-    wheelPointerEl.style.transform = 'translateX(-50%) rotate(0deg)';
+    lastPointerRendered = 0;
+    wheelPointerEl.style.transform = 'translate3d(-50%, 0, 0) rotate(0deg)';
 
     const winIdx = getSliceIndexAtPointer(currentRotation, active.length);
     const winner = active[winIdx];
@@ -624,7 +713,6 @@
       playWinChime();
       launchConfetti(winner.color);
 
-      // Brief dramatic beat on the glowing wheel before opening the celebratory card
       setTimeout(() => {
         openWinnerOverlay(winner);
       }, 420);
@@ -883,6 +971,8 @@
     leftHandOffsetY: 0,
     rightHandOffsetX: 0,
     rightHandOffsetY: 0,
+    lastGlowOpacity: -1,
+    lastEnergyOpacity: -1,
     lastFrameMs: performance.now(),
   };
 
@@ -963,7 +1053,7 @@
       rigState.winCelebration = Math.max(0, rigState.winCelebration - dt * 0.58);
     }
 
-    // Advance hand conjuring phase proportional to live wheel speed
+    // Advance hand phase proportional to live wheel speed
     const speedFactor = isSpinning ? 2.6 + Math.min(8.5, rigState.spinSpeed * 22) : 1.0;
     rigState.spinPhase += dt * speedFactor;
 
@@ -971,11 +1061,13 @@
     const hb = rigState.hoverBlend;
     const winEase = Math.sin(rigState.winCelebration * Math.PI);
     const tick = rigState.tickImpulse;
+    const sx = cachedMetrics.scaleX;
+    const sy = cachedMetrics.scaleY;
 
     // 1. Torso subtle breathing + anticipation lean
     const breathY = Math.sin(t * 1.45) * 2.2;
     const breathScaleY = 1 + Math.sin(t * 1.45) * 0.007;
-    const torsoY = breathY + sb * 3.5 - winEase * 5.5 + tick * 1.6;
+    const torsoY = (breathY + sb * 3.5 - winEase * 5.5 + tick * 1.6) * sy;
     if (rigEls.torso) {
       rigEls.torso.style.transform = `translate3d(0px, ${torsoY.toFixed(2)}px, 0) scaleY(${breathScaleY.toFixed(4)})`;
     }
@@ -990,13 +1082,13 @@
     const idleHeadRot = Math.sin(t * 0.72) * 1.15 + rigState.lookX * 2.8;
     const spinHeadRot = Math.sin(rigState.spinPhase * 0.6) * 2.4;
     const headRot = idleHeadRot * (1 - sb) + spinHeadRot * sb + winEase * Math.sin(t * 8) * 1.8;
-    const headX = rigState.lookX * 3.2 * (1 - sb);
-    const headY = breathY * 1.15 + sb * 5.5 + hb * 2.5 + tick * 2.8 - winEase * 7.5;
+    const headX = rigState.lookX * 3.2 * (1 - sb) * sx;
+    const headY = (breathY * 1.15 + sb * 5.5 + hb * 2.5 + tick * 2.8 - winEase * 7.5) * sy;
     if (rigEls.head) {
       rigEls.head.style.transform = `translate3d(${headX.toFixed(2)}px, ${headY.toFixed(2)}px, 0) rotate(${headRot.toFixed(2)}deg)`;
     }
 
-    // 4. Independent Left & Right Clawed Hands (idle float -> hover lift -> counter-circling spin -> triumphant win)
+    // 4. Independent Left & Right Clawed Hands
     const idleLX = Math.cos(t * 0.95) * 3.2;
     const idleLY = Math.sin(t * 1.25) * 4.8;
     const idleLRot = Math.sin(t * 1.1) * 2.2;
@@ -1028,13 +1120,13 @@
     rigState.rightHandOffsetY = rhY;
 
     if (rigEls.handLeft) {
-      rigEls.handLeft.style.transform = `translate3d(${lhX.toFixed(2)}px, ${lhY.toFixed(2)}px, 0) rotate(${lhRot.toFixed(2)}deg)`;
+      rigEls.handLeft.style.transform = `translate3d(${(lhX * sx).toFixed(2)}px, ${(lhY * sy).toFixed(2)}px, 0) rotate(${lhRot.toFixed(2)}deg)`;
     }
     if (rigEls.handRight) {
-      rigEls.handRight.style.transform = `translate3d(${rhX.toFixed(2)}px, ${rhY.toFixed(2)}px, 0) rotate(${rhRot.toFixed(2)}deg)`;
+      rigEls.handRight.style.transform = `translate3d(${(rhX * sx).toFixed(2)}px, ${(rhY * sy).toFixed(2)}px, 0) rotate(${rhRot.toFixed(2)}deg)`;
     }
 
-    // 5. Live Pupil Tracking & Golden Iris Gleam
+    // 5. Live Pupil Tracking & Golden Iris Gleam (inside ultra-light 10-path #rig-eyes SVG)
     const pupilX = Math.max(-4.8, Math.min(4.8, rigState.lookX * 4.8));
     const pupilY = Math.max(-3.0, Math.min(3.8, rigState.lookY * 3.4));
     const pupilTransform = `translate3d(${pupilX.toFixed(2)}px, ${pupilY.toFixed(2)}px, 0)`;
@@ -1042,133 +1134,182 @@
     if (rigEls.pupilRight) rigEls.pupilRight.style.transform = pupilTransform;
 
     const glowPulse = 0.72 + 0.28 * Math.sin(t * 7.5);
-    const glowOpacity = Math.min(1, hb * 0.32 + sb * 0.85 * glowPulse + winEase * 1.0);
-    rigEls.irisGlows.forEach((el) => {
-      el.style.opacity = glowOpacity.toFixed(3);
-    });
+    const glowOpacity = Math.round(Math.min(1, hb * 0.32 + sb * 0.85 * glowPulse + winEase * 1.0) * 100) / 100;
+    if (glowOpacity !== rigState.lastGlowOpacity) {
+      rigState.lastGlowOpacity = glowOpacity;
+      for (let i = 0; i < rigEls.irisGlows.length; i++) {
+        rigEls.irisGlows[i].style.opacity = String(glowOpacity);
+      }
+    }
 
-    // 6. Crisp Vector Fingertip Energy Arcs
+    // 6. Crisp Vector Fingertip Energy Arcs (zero-filter double stroke)
     if (rigEls.energy) {
-      const energyOp = Math.min(0.95, sb * (0.45 + 0.45 * amp) + winEase * 0.85);
-      rigEls.energy.style.opacity = energyOp.toFixed(3);
+      const energyOp = Math.round(Math.min(0.95, sb * (0.45 + 0.45 * amp) + winEase * 0.85) * 100) / 100;
+      if (energyOp !== rigState.lastEnergyOpacity) {
+        rigState.lastEnergyOpacity = energyOp;
+        rigEls.energy.style.opacity = String(energyOp);
+      }
     }
   }
 
   // ------------------------------------------------------------------------
-  // Atmospheric Particle Canvas (Fingertip Embers & Golden Wisps)
+  // Zero-Layout-Thrash Cached Stage Metrics & Pre-rendered Particle Sprites
   // ------------------------------------------------------------------------
+  const cachedMetrics = {
+    stageW: 600,
+    stageH: 760,
+    rigLeftInStage: 0,
+    rigTopInStage: 0,
+    rigPageCX: 300,
+    rigPageCY: 200,
+    scaleX: 0.65,
+    scaleY: 0.65,
+    wheelCenterX: 300,
+    wheelCenterY: 460,
+    wheelRadius: 200,
+  };
+
+  function updateStageMetrics() {
+    const stageRect = stageEl.getBoundingClientRect();
+    const rigRect = enchanterRigMount.getBoundingClientRect();
+    const wheelRect = wheelCanvas.parentElement.getBoundingClientRect();
+    if (!stageRect.width) return;
+
+    cachedMetrics.stageW = stageRect.width;
+    cachedMetrics.stageH = stageRect.height + 16;
+    cachedMetrics.rigLeftInStage = rigRect.left - stageRect.left;
+    cachedMetrics.rigTopInStage = rigRect.top - stageRect.top;
+    cachedMetrics.rigPageCX = rigRect.left + rigRect.width * 0.5;
+    cachedMetrics.rigPageCY = rigRect.top + rigRect.height * 0.36;
+    cachedMetrics.scaleX = rigRect.width ? rigRect.width / 900 : 1;
+    cachedMetrics.scaleY = rigRect.height ? rigRect.height / 570 : 1;
+    cachedMetrics.wheelCenterX = wheelRect.left - stageRect.left + wheelRect.width / 2;
+    cachedMetrics.wheelCenterY = wheelRect.top - stageRect.top + wheelRect.height / 2 + 16;
+    cachedMetrics.wheelRadius = wheelRect.width / 2;
+  }
+
+  // Pre-render glowing golden spark sprite & fingertip halo ONCE (eliminates 130x shadowBlur/frame!)
+  const moteSprite = document.createElement('canvas');
+  moteSprite.width = 32;
+  moteSprite.height = 32;
+  (() => {
+    const c = moteSprite.getContext('2d');
+    const g = c.createRadialGradient(16, 16, 1, 16, 16, 15);
+    g.addColorStop(0, 'rgba(255, 248, 220, 1)');
+    g.addColorStop(0.28, 'rgba(246, 214, 128, 0.85)');
+    g.addColorStop(0.62, 'rgba(218, 166, 56, 0.26)');
+    g.addColorStop(1, 'rgba(218, 166, 56, 0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 32, 32);
+  })();
+
+  const haloSprite = document.createElement('canvas');
+  haloSprite.width = 144;
+  haloSprite.height = 144;
+  (() => {
+    const c = haloSprite.getContext('2d');
+    const g = c.createRadialGradient(72, 72, 2, 72, 72, 72);
+    g.addColorStop(0, 'rgba(246, 214, 128, 0.22)');
+    g.addColorStop(0.55, 'rgba(212, 161, 53, 0.08)');
+    g.addColorStop(1, 'rgba(212, 161, 53, 0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 144, 144);
+  })();
+
   const magicParticles = [];
 
   function resizeMagicCanvas() {
-    const rect = stageEl.getBoundingClientRect();
-    if (!rect.width) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    magicCanvas.width = Math.round(rect.width * dpr);
-    magicCanvas.height = Math.round((rect.height + 16) * dpr);
-    magicCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    updateStageMetrics();
+    const w = Math.round(cachedMetrics.stageW);
+    const h = Math.round(cachedMetrics.stageH);
+    if (!w || !h) return;
+    // Soft glowing particles look identical at 1x DPR with 4x less fill cost
+    if (magicCanvas.width !== w || magicCanvas.height !== h) {
+      magicCanvas.width = w;
+      magicCanvas.height = h;
+    }
   }
 
-  function getStageAnchors() {
-    const stageRect = stageEl.getBoundingClientRect();
-    const rigRect = enchanterRigMount.getBoundingClientRect();
-    const wheelRect = wheelCanvas.getBoundingClientRect();
-    const scaleX = rigRect.width ? rigRect.width / 900 : 1;
-    const scaleY = rigRect.height ? rigRect.height / 570 : 1;
-
-    return {
-      w: stageRect.width,
-      h: stageRect.height + 16,
-      leftHand: {
-        x: rigRect.left - stageRect.left + (255 + rigState.leftHandOffsetX) * scaleX,
-        y: rigRect.top - stageRect.top + (335 + rigState.leftHandOffsetY) * scaleY + 16,
-      },
-      rightHand: {
-        x: rigRect.left - stageRect.left + (650 + rigState.rightHandOffsetX) * scaleX,
-        y: rigRect.top - stageRect.top + (350 + rigState.rightHandOffsetY) * scaleY + 16,
-      },
-      wheelCenter: {
-        x: wheelRect.left - stageRect.left + wheelRect.width / 2,
-        y: wheelRect.top - stageRect.top + wheelRect.height / 2 + 16,
-      },
-      wheelRadius: wheelRect.width / 2,
-    };
-  }
-
-  function spawnMagicMote(anchors, intense) {
+  function spawnMagicMote(lhX, lhY, rhX, rhY, intense) {
     const fromHand = intense ? Math.random() < 0.72 : Math.random() < 0.45;
     if (fromHand) {
-      const hand = Math.random() < 0.5 ? anchors.leftHand : anchors.rightHand;
-      const spreadX = (Math.random() - 0.5) * 64;
-      const spreadY = (Math.random() - 0.5) * 34;
-      const sx = hand.x + spreadX;
-      const sy = hand.y + spreadY;
+      const useLeft = Math.random() < 0.5;
+      const sx = (useLeft ? lhX : rhX) + (Math.random() - 0.5) * 60;
+      const sy = (useLeft ? lhY : rhY) + (Math.random() - 0.5) * 32;
 
-      // Drift from fingertips down toward the upper rim of the wheel
-      const targetAngle = hand === anchors.leftHand
+      const targetAngle = useLeft
         ? -Math.PI * (0.68 + Math.random() * 0.24)
         : -Math.PI * (0.08 + Math.random() * 0.24);
-      const tx = anchors.wheelCenter.x + Math.cos(targetAngle) * anchors.wheelRadius;
-      const ty = anchors.wheelCenter.y + Math.sin(targetAngle) * anchors.wheelRadius;
+      const tx = cachedMetrics.wheelCenterX + Math.cos(targetAngle) * cachedMetrics.wheelRadius;
+      const ty = cachedMetrics.wheelCenterY + Math.sin(targetAngle) * cachedMetrics.wheelRadius;
 
-      const life = intense ? 36 + Math.random() * 30 : 70 + Math.random() * 55;
+      const life = intense ? 34 + Math.random() * 28 : 68 + Math.random() * 52;
       magicParticles.push({
         x: sx,
         y: sy,
-        vx: (tx - sx) / life + (Math.random() - 0.5) * 0.45,
-        vy: (ty - sy) / life + (Math.random() - 0.5) * 0.35,
-        size: intense ? 1.6 + Math.random() * 2.5 : 1.1 + Math.random() * 1.6,
-        alpha: intense ? 0.85 : 0.42,
+        vx: (tx - sx) / life + (Math.random() - 0.5) * 0.42,
+        vy: (ty - sy) / life + (Math.random() - 0.5) * 0.32,
+        radius: intense ? 6 + Math.random() * 8 : 4.5 + Math.random() * 5.5,
+        alpha: intense ? 0.88 : 0.44,
         age: 0,
         maxAge: life,
-        hue: 38 + Math.random() * 14, // warm antique gold & amber
       });
     } else {
-      // Ambient rising golden embers around the wheel
       const angle = Math.random() * Math.PI * 2;
-      const dist = anchors.wheelRadius * (0.85 + Math.random() * 0.35);
+      const dist = cachedMetrics.wheelRadius * (0.85 + Math.random() * 0.35);
       magicParticles.push({
-        x: anchors.wheelCenter.x + Math.cos(angle) * dist,
-        y: anchors.wheelCenter.y + Math.sin(angle) * dist,
+        x: cachedMetrics.wheelCenterX + Math.cos(angle) * dist,
+        y: cachedMetrics.wheelCenterY + Math.sin(angle) * dist,
         vx: (Math.random() - 0.5) * 0.35,
-        vy: -(0.25 + Math.random() * (intense ? 0.9 : 0.4)),
-        size: 1 + Math.random() * 2,
+        vy: -(0.25 + Math.random() * (intense ? 0.85 : 0.4)),
+        radius: 4 + Math.random() * 6,
         alpha: intense ? 0.72 : 0.32,
         age: 0,
-        maxAge: 65 + Math.random() * 60,
-        hue: 40 + Math.random() * 12,
+        maxAge: 62 + Math.random() * 54,
       });
     }
   }
 
   function animateMagicLayer(now = performance.now()) {
-    updateCharacterRig(now);
-    const anchors = getStageAnchors();
-    magicCtx.clearRect(0, 0, anchors.w, anchors.h);
+    if (document.hidden) {
+      rigState.lastFrameMs = now;
+      requestAnimationFrame(animateMagicLayer);
+      return;
+    }
 
-    // Spawn rate increases noticeably during active spinning
-    const spawnCount = isSpinning ? 3 : Math.random() < 0.32 ? 1 : 0;
+    // Single unified 60fps tick: Wheel Spin -> Puppet Rig -> Sprite Particles
+    if (activeSpin) {
+      stepSpinFrame(now);
+    }
+    updateCharacterRig(now);
+
+    const w = cachedMetrics.stageW;
+    const h = cachedMetrics.stageH;
+    const lhX = cachedMetrics.rigLeftInStage + (255 + rigState.leftHandOffsetX) * cachedMetrics.scaleX;
+    const lhY = cachedMetrics.rigTopInStage + (335 + rigState.leftHandOffsetY) * cachedMetrics.scaleY + 16;
+    const rhX = cachedMetrics.rigLeftInStage + (650 + rigState.rightHandOffsetX) * cachedMetrics.scaleX;
+    const rhY = cachedMetrics.rigTopInStage + (350 + rigState.rightHandOffsetY) * cachedMetrics.scaleY + 16;
+
+    magicCtx.clearRect(0, 0, w, h);
+
+    const spawnCount = isSpinning ? 2 : Math.random() < 0.25 ? 1 : 0;
     for (let s = 0; s < spawnCount; s++) {
-      if (magicParticles.length < 130) {
-        spawnMagicMote(anchors, isSpinning);
+      if (magicParticles.length < 75) {
+        spawnMagicMote(lhX, lhY, rhX, rhY, isSpinning);
       }
     }
 
-    // Subtle fingertip candlelight halos while spinning
+    magicCtx.globalCompositeOperation = 'lighter';
+
+    // Subtle pre-rendered fingertip halos while spinning (2 drawImage calls, zero gradient alloc)
     if (isSpinning) {
       const pulse = 0.75 + 0.25 * Math.sin(now * 0.008);
-      [anchors.leftHand, anchors.rightHand].forEach((hand) => {
-        const g = magicCtx.createRadialGradient(hand.x, hand.y, 2, hand.x, hand.y, 72);
-        g.addColorStop(0, `rgba(246, 214, 128, ${(0.2 * pulse).toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(212, 161, 53, ${(0.07 * pulse).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(212, 161, 53, 0)');
-        magicCtx.fillStyle = g;
-        magicCtx.beginPath();
-        magicCtx.arc(hand.x, hand.y, 72, 0, Math.PI * 2);
-        magicCtx.fill();
-      });
+      magicCtx.globalAlpha = pulse;
+      magicCtx.drawImage(haloSprite, lhX - 72, lhY - 72);
+      magicCtx.drawImage(haloSprite, rhX - 72, rhY - 72);
     }
 
-    // Update & render particles
+    // Ultra-fast sprite particle blit (zero shadowBlur, zero save/restore)
     for (let i = magicParticles.length - 1; i >= 0; i--) {
       const p = magicParticles[i];
       p.age += 1;
@@ -1179,20 +1320,14 @@
 
       p.x += p.vx;
       p.y += p.vy;
-      const progress = p.age / p.maxAge;
-      const fade = Math.sin(progress * Math.PI);
-      const a = p.alpha * fade;
-
-      magicCtx.save();
-      magicCtx.globalCompositeOperation = 'lighter';
-      magicCtx.fillStyle = `hsla(${p.hue}, 88%, 72%, ${a.toFixed(3)})`;
-      magicCtx.shadowColor = `hsla(${p.hue}, 90%, 62%, ${(a * 0.9).toFixed(3)})`;
-      magicCtx.shadowBlur = p.size * 4;
-      magicCtx.beginPath();
-      magicCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      magicCtx.fill();
-      magicCtx.restore();
+      const fade = Math.sin((p.age / p.maxAge) * Math.PI);
+      const r = p.radius;
+      magicCtx.globalAlpha = p.alpha * fade;
+      magicCtx.drawImage(moteSprite, p.x - r, p.y - r, r * 2, r * 2);
     }
+
+    magicCtx.globalAlpha = 1;
+    magicCtx.globalCompositeOperation = 'source-over';
 
     requestAnimationFrame(animateMagicLayer);
   }
@@ -1204,7 +1339,7 @@
   let confettiRaf = null;
 
   function resizeConfettiCanvas() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     confettiCanvas.width = Math.round(window.innerWidth * dpr);
     confettiCanvas.height = Math.round(window.innerHeight * dpr);
     confettiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1214,7 +1349,7 @@
     resizeConfettiCanvas();
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const wheelRect = wheelCanvas.getBoundingClientRect();
+    const wheelRect = wheelCanvas.parentElement.getBoundingClientRect();
     const origins = [
       { x: w / 2, y: h * 0.44 },
       { x: wheelRect.left + wheelRect.width / 2, y: wheelRect.top + wheelRect.height * 0.32 },
@@ -1346,6 +1481,8 @@
       if (soundEnabled) {
         ensureAudio();
         playTickSound(0.6);
+      } else {
+        stopWinSound();
       }
     });
 
@@ -1452,15 +1589,10 @@
       if (e.target === winnerOverlay) closeWinnerOverlay();
     });
 
-    // Live pointer tracking for character gaze & subtle head tilt
+    // Live pointer tracking using cached coordinates (zero layout thrash on mousemove)
     window.addEventListener('pointermove', (e) => {
-      if (!enchanterRigMount) return;
-      const rect = enchanterRigMount.getBoundingClientRect();
-      if (!rect.width) return;
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.36;
-      const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / (window.innerWidth * 0.42)));
-      const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / (window.innerHeight * 0.42)));
+      const nx = Math.max(-1, Math.min(1, (e.clientX - cachedMetrics.rigPageCX) / (window.innerWidth * 0.42)));
+      const ny = Math.max(-1, Math.min(1, (e.clientY - cachedMetrics.rigPageCY) / (window.innerHeight * 0.42)));
       rigState.mouseNormX = nx;
       rigState.mouseNormY = ny;
     }, { passive: true });
@@ -1475,13 +1607,20 @@
       });
     });
 
-    // Responsive canvas resizing
+    // Responsive canvas resizing & cached metrics refresh
     const handleResize = () => {
       resizeWheelCanvas();
       resizeMagicCanvas();
       resizeConfettiCanvas();
     };
     window.addEventListener('resize', handleResize);
+    window.addEventListener('scroll', updateStageMetrics, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        resizeWheelCanvas();
+        resizeMagicCanvas();
+      }).observe(stageEl);
+    }
   }
 
   // ------------------------------------------------------------------------

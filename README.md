@@ -10,6 +10,7 @@ Interaktywna strona do losowania opcji na Kole Fortuny w ciemnej stylistyce, z w
 - **Regulacja czasu losowania** — domyślnie **5 s**, z szybkimi przyciskami (`2s`, `5s`, `10s`, `15s`, `30s`), suwakiem oraz polem liczbowym (do 120 s).
 - **Animacja wygranej** — podświetlenie zwycięskiego wycinka na kole, wybuch konfetti i iskier, dźwiękowy akord oraz okno prezentacji wygranej z opcją ponownego losowania lub usunięcia wylosowanej pozycji z koła.
 - **Zapis automatyczny i historia** — lista opcji, ustawienia oraz historia losowań zapisują się lokalnie w przeglądarce (`localStorage`).
+- **Własny dźwięk wygranej (`assets/win.mp3`)** — wrzuć swój plik MP3 jako `assets/win.mp3`, aby odtwarzał się przy każdym wyniku losowania (gdy pliku nie ma, gra wbudowany dźwięk zapasowy).
 
 ## Uruchomienie
 Projekt korzysta z czystego HTML, CSS i JavaScript — nie wymaga budowania ani instalacji zależności:
