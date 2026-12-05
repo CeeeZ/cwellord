@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CWELLORD</title>
+  <meta
+    name="description"
+    content="CWELLORD — interaktywne Koło Fortuny w ciemnej stylistyce z możliwością dodawania dowolnej liczby kolorowych opcji, regulacją czasu losowania oraz animacją wygranej."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23090a0d' stroke='%23e8be57' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23e8be57'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-actions">
+      <button
+        id="sound-toggle-btn"
+        class="icon-btn"
+        type="button"
+        aria-pressed="true"
+        title="Włącz lub wyłącz dźwięk koła"
+      >
+        <svg id="sound-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="sound-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+        <span id="sound-label">Dźwięk</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left / Center Hero Stage: Enchanter + Wheel -->
+    <section id="stage" class="stage" aria-label="Scena koła fortuny">
+      <canvas id="magic-canvas" aria-hidden="true"></canvas>
+
+      <div class="enchanter-wrap" aria-hidden="true">
+        <div id="enchanter-rig-mount" class="enchanter-rig-mount"></div>
+      </div>
+
+      <div class="wheel-assembly">
+        <div class="wheel-aura" aria-hidden="true"></div>
+
+        <!-- 12 o'clock Brass Pointer -->
+        <div id="wheel-pointer" class="wheel-pointer" aria-hidden="true">
+          <svg viewBox="0 0 44 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="pointerGold" x1="22" y1="0" x2="22" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFF0BC" />
+                <stop offset="45%" stop-color="#E5B649" />
+                <stop offset="100%" stop-color="#9A6A16" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M22 52L6 16C4.2 11.8 6.8 6 11.8 4.4C15.1 3.3 18.6 2.8 22 2.8C25.4 2.8 28.9 3.3 32.2 4.4C37.2 6 39.8 11.8 38 16L22 52Z"
+              fill="url(#pointerGold)"
+              stroke="#241908"
+              stroke-width="2"
+            />
+            <circle cx="22" cy="14" r="5" fill="#18140D" stroke="#FCE5A2" stroke-width="1.8" />
+          </svg>
+        </div>
+
+        <canvas
+          id="wheel-canvas"
+          width="900"
+          height="900"
+          role="img"
+          aria-label="Koło Fortuny z wpisanymi opcjami"
+        ></canvas>
+
+        <button
+          id="wheel-hub-btn"
+          class="wheel-hub-btn"
+          type="button"
+          title="Zakręć kołem (Spacja)"
+        >
+          Zakręć
+        </button>
+      </div>
+
+      <div class="stage-footer">
+        <button id="spin-btn" class="spin-primary-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span id="spin-btn-label">Zakręć kołem</span>
+        </button>
+
+        <div class="spin-status-line" aria-live="polite">
+          <span class="spin-status-dot" aria-hidden="true"></span>
+          <span id="spin-status-text">
+            Naciśnij <kbd class="kbd-hint">Spacja</kbd> lub kliknij koło, aby losować
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Control Panel: Duration + Options + History -->
+    <aside class="control-panel" aria-label="Ustawienia i opcje koła">
+      <div class="panel-tabs" role="tablist">
+        <button
+          id="tab-options"
+          class="tab-btn is-active"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="pane-options"
+        >
+          Opcje
+          <span id="options-count-badge" class="tab-badge">0</span>
+        </button>
+        <button
+          id="tab-history"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="pane-history"
+        >
+          Historia
+          <span id="history-count-badge" class="tab-badge">0</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: OPTIONS & DURATION -->
+      <div id="pane-options" class="tab-pane is-active" role="tabpanel" aria-labelledby="tab-options">
+        <!-- Spin Duration Control -->
+        <div class="duration-block">
+          <div class="section-label-row">
+            <label for="duration-slider" class="section-label">Czas losowania</label>
+            <span id="duration-readout" class="duration-readout">5 s</span>
+          </div>
+
+          <div class="duration-presets" role="group" aria-label="Szybki wybór czasu losowania">
+            <button type="button" class="preset-chip" data-duration="2">2s</button>
+            <button type="button" class="preset-chip is-active" data-duration="5">5s</button>
+            <button type="button" class="preset-chip" data-duration="10">10s</button>
+            <button type="button" class="preset-chip" data-duration="15">15s</button>
+            <button type="button" class="preset-chip" data-duration="30">30s</button>
+          </div>
+
+          <div class="duration-slider-row">
+            <input
+              id="duration-slider"
+              class="duration-slider"
+              type="range"
+              min="1"
+              max="60"
+              step="1"
+              value="5"
+              aria-label="Suwak czasu losowania w sekundach"
+            />
+            <div class="duration-number-wrap">
+              <input
+                id="duration-input"
+                type="number"
+                min="1"
+                max="120"
+                step="1"
+                value="5"
+                aria-label="Czas losowania w sekundach"
+              />
+              <span>sek.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Add Option Input + "+" Button -->
+        <form id="add-option-form" class="add-option-form" autocomplete="off">
+          <input
+            id="new-option-input"
+            class="option-input"
+            type="text"
+            maxlength="80"
+            placeholder="Wpisz nową opcję i kliknij + ..."
+            aria-label="Nowa opcja do dodania na koło"
+          />
+          <button
+            id="add-option-btn"
+            class="add-plus-btn"
+            type="submit"
+            title="Dodaj opcję (+)"
+            aria-label="Dodaj opcję"
+          >
+            +
+          </button>
+        </form>
+
+        <!-- Toolbar -->
+        <div class="options-toolbar">
+          <div class="toolbar-group">
+            <button id="bulk-toggle-btn" class="mini-btn" type="button" title="Wklej wiele opcji naraz">
+              Wklej wiele
+            </button>
+            <button id="shuffle-btn" class="mini-btn" type="button" title="Wymieszaj kolejność opcji">
+              Pomieszaj
+            </button>
+          </div>
+          <div class="toolbar-group">
+            <button id="recolor-btn" class="mini-btn" type="button" title="Wylosuj nową paletę kolorów">
+              Kolory
+            </button>
+            <button id="clear-btn" class="mini-btn danger" type="button" title="Usuń wszystkie opcje">
+              Wyczyść
+            </button>
+          </div>
+        </div>
+
+        <!-- Bulk Add Drawer -->
+        <div id="bulk-drawer" class="bulk-drawer">
+          <textarea
+            id="bulk-textarea"
+            class="bulk-textarea"
+            placeholder="Wklej listę opcji — każda w nowej linii...&#10;Opcja 1&#10;Opcja 2&#10;Opcja 3"
+            aria-label="Lista wielu opcji, każda w nowej linii"
+          ></textarea>
+          <div class="bulk-actions">
+            <span class="bulk-hint">Każda linia = osobny kolorowy wycinek</span>
+            <button id="bulk-add-confirm" class="bulk-submit-btn" type="button">Dodaj wszystkie</button>
+          </div>
+        </div>
+
+        <!-- Editable Options List -->
+        <div id="options-list" class="options-list-wrap" aria-label="Lista opcji na kole"></div>
+
+        <!-- Quick "+ Dodaj kolejną opcję" button directly below list -->
+        <button id="add-empty-row-btn" class="add-row-inline-btn" type="button">
+          <span>+</span> Dodaj kolejną opcję
+        </button>
+      </div>
+
+      <!-- TAB 2: DRAW HISTORY -->
+      <div id="pane-history" class="tab-pane" role="tabpanel" aria-labelledby="tab-history">
+        <div class="options-toolbar">
+          <span class="section-label">Ostatnio wylosowane</span>
+          <button id="clear-history-btn" class="mini-btn danger" type="button">Wyczyść historię</button>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Winner Celebration Overlay -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+  <div
+    id="winner-overlay"
+    class="winner-overlay"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="winner-name"
+  >
+    <div class="winner-card">
+      <div class="winner-rays" aria-hidden="true"></div>
+      <div class="winner-eyebrow">Wynik losowania</div>
+      <h2 id="winner-name" class="winner-name">Opcja</h2>
+      <p id="winner-sub" class="winner-sub">Wylosowano po 5 s</p>
+      <div class="winner-actions">
+        <button id="winner-spin-again-btn" class="btn-gold" type="button">
+          Zakręć ponownie
+        </button>
+        <div class="winner-actions-secondary">
+          <button id="winner-remove-btn" class="btn-ghost danger" type="button">
+            Usuń z koła
+          </button>
+          <button id="winner-close-btn" class="btn-ghost" type="button">
+            Zamknij
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/cwellord-vector.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
